@@ -12,5 +12,23 @@
         public string? Client { get; set; }
         public string? Arguments { get; set; }
         public int? Pid { get; set; }
+        // Values of columns RuneFleet doesn't use, kept so saving doesn't drop them.
+        public string[]? Extra { get; set; }
+
+        // Name shown in the list: display name, else character ID.
+        public string Name =>
+            !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName :
+            !string.IsNullOrWhiteSpace(CharacterId) ? CharacterId : "(no name)";
+
+        public Account Clone() => (Account)MemberwiseClone();
+
+        // Copies the fields the edit dialog changes.
+        public void CopyEditableFrom(Account other)
+        {
+            DisplayName = other.DisplayName;
+            Group = other.Group;
+            Client = other.Client;
+            Arguments = other.Arguments;
+        }
     }
 }

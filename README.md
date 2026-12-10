@@ -11,6 +11,8 @@ Can be used for normal accounts and jagex accounts. Video setup guides below.
 4. Run your preferred client from the Jagex Launcher until it's fully loaded
 5. Stop Import
 
+New characters go into the group _Captured_. Importing a character that is already in the list updates its saved login, for example after a password change, instead of adding it twice.
+
 https://github.com/user-attachments/assets/c6ddaeeb-e4d2-4e85-bcf2-ae72b6b4a520
 
 There is an [example accounts.csv file in the repository](https://github.com/Calvingr8n/RuneFleet/blob/master/RuneFleet/example_accounts.csv). It shows the different configurations on groups, profile and RuneLite scale.
@@ -18,14 +20,13 @@ There is an [example accounts.csv file in the repository](https://github.com/Cal
 ### Normal Accounts
 1. Download the latest release from [here](https://github.com/Calvingr8n/RuneFleet/releases).
 2. Start RuneFleet
-3. Close RuneFleet
-4. Open generated _account.csv_ file
-5. Type your character name for **JX_DISPLAY_NAME**
-6. Type _%userprofile%\appdata\local\runelite\runelite.exe_ for **Client**
-7. Change **Arguments** format to Text
-8. Type _--profile=anythingWithoutSpaces_ for **Arguments**
-9. Save
-10. Relaunch RuneFleet
+3. Click **Add Account**
+4. Type the character name, pick the client (RuneLite is filled in when it's installed) and a RuneLite profile
+5. Tick the groups it belongs to, or type a new group and click **Add group**
+6. Save
+
+### Editing accounts
+Right-click an account to edit or delete it. Changes are saved to _accounts.csv_ next to RuneFleet, so you don't need to open the file. You can still edit the file by hand while RuneFleet is closed.
 
 
 https://github.com/user-attachments/assets/dfb5941e-11c0-4287-9366-71b52b47e7b7
@@ -35,6 +36,7 @@ https://github.com/user-attachments/assets/dfb5941e-11c0-4287-9366-71b52b47e7b7
 Account List:
 - *Click* to focus
 - *Double Click* to launch
+- *Right Click* to launch, focus, edit or delete an account, or add a new one
   
 Live Client View:
 - *Click* to focus

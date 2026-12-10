@@ -258,9 +258,10 @@ internal class ClientProcessService : IDisposable
         }
 
         /// <summary>
-        /// Continuously watch for new client processes and capture their data.
+        /// Watches for client processes started from the Jagex Launcher and reads which characters they
+        /// belong to. Each process's characters are passed to onCaptured on the UI thread.
         /// </summary>
-        public async Task WatchForClientsAsync(CancellationToken token)
+        public async Task WatchForClientsAsync(Action<List<Account>> onCaptured, CancellationToken token)
         {
             var knownPids = Process.GetProcesses()
                 .Where(IsOsrsClient)
@@ -279,55 +280,9 @@ internal class ClientProcessService : IDisposable
 
                     try
                     {
-                        var env = ReadEnvironmentVariablesFromProcess(proc.Id);
-                        string? sessionId = env.ContainsKey("JX_SESSION_ID") ? env["JX_SESSION_ID"] : null;
-                        string? displayName = env.ContainsKey("JX_DISPLAY_NAME") ? env["JX_DISPLAY_NAME"] : null;
-                        string? characterId = env.ContainsKey("JX_CHARACTER_ID") ? env["JX_CHARACTER_ID"] : null;
-                        string clientPath = proc.MainModule?.FileName ?? string.Empty;
-
-                        if (!string.IsNullOrWhiteSpace(sessionId))
-                        {
-                            var fetched = await FetchAccountsFromSessionAsync(sessionId);
-                            foreach (var f in fetched)
-                            {
-                                if (string.IsNullOrWhiteSpace(f.AccountId))
-                                    continue;
-                                if (accounts.Any(a => a.CharacterId == f.AccountId))
-                                    continue;
-
-                                var acc = new Account
-                                {
-                                    SessionId = sessionId,
-                                    DisplayName = f.DisplayName,
-                                    CharacterId = f.AccountId,
-                                    AccessToken = string.Empty,
-                                    RefreshToken = string.Empty,
-                                    Client = clientPath,
-                                    Group = [],
-                                    Arguments = string.Empty
-                                };
-
-                                accounts.Add(acc);
-                                File.AppendAllText("accounts.csv", $"{acc.AccessToken},{acc.RefreshToken},{acc.SessionId},{acc.DisplayName},{acc.CharacterId},Captured;,{acc.Client},{acc.Arguments}\r\n");
-                            }
-                        }
-                        else if (!string.IsNullOrWhiteSpace(characterId) && !accounts.Any(a => a.CharacterId == characterId))
-                        {
-                            var acc = new Account
-                            {
-                                SessionId = sessionId,
-                                DisplayName = displayName,
-                                CharacterId = characterId,
-                                AccessToken = string.Empty,
-                                RefreshToken = string.Empty,
-                                Client = clientPath,
-                                Group = [],
-                                Arguments = string.Empty
-                            };
-
-                            accounts.Add(acc);
-                            File.AppendAllText("accounts.csv", $"{acc.AccessToken},{acc.RefreshToken},{acc.SessionId},{acc.DisplayName},{acc.CharacterId},Captured;,{acc.Client},{acc.Arguments}\r\n");
-                        }
+                        var captured = await CaptureAccountsAsync(proc);
+                        if (captured.Count > 0)
+                            form.BeginInvoke(new MethodInvoker(() => onCaptured(captured)));
                     }
                     catch (Exception ex)
                     {
@@ -337,6 +292,48 @@ internal class ClientProcessService : IDisposable
 
                 await Task.Delay(2000, token);
             }
+        }
+
+        private static async Task<List<Account>> CaptureAccountsAsync(Process proc)
+        {
+            var env = ReadEnvironmentVariablesFromProcess(proc.Id);
+            env.TryGetValue("JX_SESSION_ID", out var sessionId);
+            env.TryGetValue("JX_DISPLAY_NAME", out var displayName);
+            env.TryGetValue("JX_CHARACTER_ID", out var characterId);
+            string clientPath = proc.MainModule?.FileName ?? string.Empty;
+
+            var result = new List<Account>();
+            if (!string.IsNullOrWhiteSpace(sessionId))
+            {
+                // A session covers every character on the Jagex account.
+                foreach (var f in await FetchAccountsFromSessionAsync(sessionId))
+                {
+                    if (string.IsNullOrWhiteSpace(f.AccountId))
+                        continue;
+                    result.Add(NewCapturedAccount(sessionId, f.DisplayName, f.AccountId, clientPath));
+                }
+            }
+
+            // No session, or the character list couldn't be fetched: keep the character this client runs.
+            if (result.Count == 0 && !string.IsNullOrWhiteSpace(characterId))
+                result.Add(NewCapturedAccount(sessionId, displayName, characterId, clientPath));
+
+            return result;
+        }
+
+        private static Account NewCapturedAccount(string? sessionId, string? displayName, string characterId, string clientPath)
+        {
+            return new Account
+            {
+                SessionId = sessionId,
+                DisplayName = displayName,
+                CharacterId = characterId,
+                AccessToken = string.Empty,
+                RefreshToken = string.Empty,
+                Client = clientPath,
+                Group = [],
+                Arguments = string.Empty
+            };
         }
 
         private static async Task<List<ApiAccount>> FetchAccountsFromSessionAsync(string sessionId)
