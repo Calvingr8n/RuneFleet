@@ -61,8 +61,8 @@
             listViewAccounts.UseCompatibleStateImageBehavior = false;
             listViewAccounts.View = View.Details;
             listViewAccounts.ItemActivate += listViewAccounts_ItemActivate;
-            listViewAccounts.Click += listViewAccounts_ItemActivate;
-            listViewAccounts.DoubleClick += buttonLaunchSelected_Click;
+            listViewAccounts.MouseClick += listViewAccounts_MouseClick;
+            listViewAccounts.MouseDoubleClick += listViewAccounts_MouseDoubleClick;
             // 
             // columnHeaderDisplayName
             // 
