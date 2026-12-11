@@ -39,16 +39,18 @@ internal class ClientProcessService : IDisposable
             this.refreshListView = refreshListView;
         }
 
+        internal static string GetClientPath(Account account) => string.IsNullOrEmpty(account.Client)
+            ? @"C:\Program Files (x86)\Jagex Launcher\Games\Old School RuneScape\Client\osclient.exe"
+            : Environment.ExpandEnvironmentVariables(account.Client);
+
         /// <summary>
         /// Launch a RuneScape client for the given account.
         /// </summary>
-        public async void LaunchClient(Account acc, decimal scale)
+        public Task LaunchClient(Account acc, decimal scale, CancellationToken token)
         {
-            var filename = acc.Client;
-            if (string.IsNullOrEmpty(filename))
-            {
-                filename = @"C:\\Program Files (x86)\\Jagex Launcher\\Games\\Old School RuneScape\\Client\\osclient.exe";
-            }
+            var filename = GetClientPath(acc);
+            if (!File.Exists(filename))
+                throw new FileNotFoundException("The configured client executable does not exist.");
 
             string args = acc.Arguments ?? string.Empty;
             if (scale != 0)
@@ -57,11 +59,13 @@ internal class ClientProcessService : IDisposable
                 args = scaleArg + " --scale=" + scale.ToString();
             }
 
+            // Let cmd.exe expand the saved path as before. Use the resolved path for validation and tracking.
+            var commandPath = string.IsNullOrEmpty(acc.Client) ? filename : acc.Client;
             var psi = new ProcessStartInfo
             {
                 // Workaround to not open as child of RuneFleet
                 FileName = "cmd.exe",
-                Arguments = $"/C start \"\" \"{filename}\" {args}",
+                Arguments = $"/C start \"\" \"{commandPath}\" {args}",
                 CreateNoWindow = true,
                 UseShellExecute = false
                 //FileName = filename,
@@ -73,25 +77,23 @@ internal class ClientProcessService : IDisposable
             psi.EnvironmentVariables["JX_DISPLAY_NAME"] = acc.DisplayName;
             
             
-            var proc = Process.Start(psi);
+            token.ThrowIfCancellationRequested();
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the client launcher.");
+            int depth = filename.Contains("osclient", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
+            return TrackLaunchedClientAsync(acc, proc.Id, depth, token);
+        }
 
-            
-            if (filename.Contains("osclient", StringComparison.OrdinalIgnoreCase))
-            {
-                var childPid = await WaitForChildRuneLiteAsync(proc.Id, 1);
-                acc.Pid = childPid;
-            }
-            else
-            {
-                var childPid = await WaitForChildRuneLiteAsync(proc.Id, 2);
-                acc.Pid = childPid;
-            }
+        private async Task TrackLaunchedClientAsync(Account acc, int launcherPid, int depth, CancellationToken token)
+        {
+            var childPid = await Task.Run(() => WaitForChildRuneLiteAsync(launcherPid, depth, token), token);
+            token.ThrowIfCancellationRequested();
+            acc.Pid = childPid;
 
             if (BorderlessEnabled && acc.Pid.HasValue)
             {
                 try
                 {
-                    var cproc = Process.GetProcessById(acc.Pid.Value);
+                    using var cproc = Process.GetProcessById(acc.Pid.Value);
                     ApplyBorderless(cproc.MainWindowHandle, true);
                 }
                 catch (Exception ex)
@@ -165,6 +167,25 @@ internal class ClientProcessService : IDisposable
         {
             return proc.ProcessName.Contains("osclient", StringComparison.OrdinalIgnoreCase) ||
                    proc.ProcessName.Contains("runelite", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static Process? GetRunningClient(int? pid)
+        {
+            if (pid == null)
+                return null;
+
+            Process? process = null;
+            try
+            {
+                process = Process.GetProcessById(pid.Value);
+                if (!process.HasExited && IsOsrsClient(process))
+                    return process;
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+            {
+            }
+            process?.Dispose();
+            return null;
         }
 
         private void AddProcessThumbnail(Account acc, Process proc)
@@ -365,12 +386,14 @@ internal class ClientProcessService : IDisposable
             public string DisplayName { get; set; } = "No Name";
         }
 
-        private static async Task<int?> WaitForChildRuneLiteAsync(int parentPid, int depth, long timeoutMs = 60000, int pollIntervalMs = 200)
+        private static async Task<int?> WaitForChildRuneLiteAsync(int parentPid, int depth, CancellationToken token,
+            long timeoutMs = 60000, int pollIntervalMs = 200)
         {
             int waited = 0;
             int foundDepth = 0;
             while (waited < timeoutMs)
             {
+                token.ThrowIfCancellationRequested();
                 var childPid = GetChildRuneLitePid(parentPid);
                 if (childPid.HasValue)
                 {
@@ -385,7 +408,7 @@ internal class ClientProcessService : IDisposable
                     }
                 }
 
-                await Task.Delay(pollIntervalMs);
+                await Task.Delay(pollIntervalMs, token).ConfigureAwait(false);
                 waited += pollIntervalMs;
             }
             return null;
@@ -402,7 +425,7 @@ internal class ClientProcessService : IDisposable
                 int childPid = Convert.ToInt32(proc["ProcessId"]);
                 try
                 {
-                    var childProc = Process.GetProcessById(childPid);
+                    using var childProc = Process.GetProcessById(childPid);
                     if (!childProc.HasExited)
                         return childPid;
                 }
