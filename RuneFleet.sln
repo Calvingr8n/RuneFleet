@@ -4,6 +4,8 @@ VisualStudioVersion = 17.14.36212.18
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RuneFleet", "RuneFleet\RuneFleet.csproj", "{348F904D-1F84-49D9-B048-2E8D11DCF8A6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RuneFleet.Tests", "RuneFleet.Tests\RuneFleet.Tests.csproj", "{FC6A942E-BDC7-43EF-BCF9-05A761E46DA1}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -14,6 +16,10 @@ Global
 		{348F904D-1F84-49D9-B048-2E8D11DCF8A6}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{348F904D-1F84-49D9-B048-2E8D11DCF8A6}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{348F904D-1F84-49D9-B048-2E8D11DCF8A6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FC6A942E-BDC7-43EF-BCF9-05A761E46DA1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FC6A942E-BDC7-43EF-BCF9-05A761E46DA1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FC6A942E-BDC7-43EF-BCF9-05A761E46DA1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FC6A942E-BDC7-43EF-BCF9-05A761E46DA1}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

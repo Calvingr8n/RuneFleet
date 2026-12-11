@@ -201,6 +201,7 @@
             toolStripProgressBar1.Name = "toolStripProgressBar1";
             toolStripProgressBar1.Size = new Size(100, 23);
             toolStripProgressBar1.Step = 1;
+            toolStripProgressBar1.Visible = false;
             // 
             // toolStripSeparator1
             // 

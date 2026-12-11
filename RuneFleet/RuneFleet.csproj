@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <Content Include="icon.ico" />
+    <InternalsVisibleTo Include="RuneFleet.Tests" />
   </ItemGroup>
 
   <ItemGroup>

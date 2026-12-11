@@ -46,6 +46,24 @@ Scale, Topmost:
 - *Click* to activate
 - Scale only works with RuneLite
 
+## Local control API
+
+In **Settings (⚙)**, enable **Allow local control (for companion apps)**. It is off by default. RuneFleet remembers the option in `local-control.enabled` in the same folder as `RuneFleet.exe`. One RuneFleet window can listen on `\\.\pipe\RuneFleet.Control` at a time. Only local processes running as the same Windows user can connect.
+
+Send a UTF-8 JSON object followed by a newline for each request and read one JSON line in response. Requests are limited to 4,096 characters and have a five-second timeout. The pipe accepts up to four concurrent connections, with a limit of 32 requests or 30 seconds per connection. Close the connection when finished so another caller can connect.
+
+| Request | Successful response |
+| --- | --- |
+| `{"cmd":"ping"}` | `{"ok":true}` |
+| `{"cmd":"listAccounts"}` | `{"ok":true,"data":[...]}` with `name`, `groups`, `client`, `running`, and `pid` when running |
+| `{"cmd":"listRunning"}` | `{"ok":true,"data":[...]}` with `name` and `pid` for each live client RuneFleet tracks |
+| `{"cmd":"launch","name":"My Character"}` | `{"ok":true,"data":{"status":"accepted"}}` |
+| `{"cmd":"launchGroup","group":"My Group"}` | `{"ok":true,"data":{"status":"accepted"}}`. Eligible clients launch in account order using the toolbar's launch spacing. |
+
+Errors use `{"ok":false,"error":"..."}`. The API tries an exact, case-sensitive account or group name first. With no exact match, a case-insensitive match must be unique. Multiple matches return `ambiguous group/account name`. Accounts without a display name are shown as `(no name)`. Account listings exclude credentials, sessions, character IDs, executable paths, and raw launch arguments. The API has no game input or window management commands.
+
+Use `listRunning` to confirm that an accepted launch produced a live client. Launching an account that already has a live tracked client returns `already running`. Group launches skip accounts that are running or already being launched, and return `nothing to launch` if no eligible accounts remain. A missing client executable causes the launch request to fail.
+
 ## Disclaimer
 RuneFleet is an unofficial third-party project and is not in any way affiliated with any of the games or companies it interacts with. Said games and companies are not responsible for any problems with RuneFleet nor any damage caused by using RuneFleet.
 

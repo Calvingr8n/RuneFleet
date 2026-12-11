@@ -89,6 +89,10 @@ namespace RuneFleet
                 accountManager.Accounts,
                 () => UpdateListView(groupSelection.SelectedItem?.ToString() ?? "All"));
 
+            controlApi = new LocalControlApi(accountManager.Accounts, GetRunningAccount, pendingLaunches.Contains,
+                RequestAccountLaunch, RequestGroupLaunch, launchLifetime.Token);
+            localControl = ConfigureLocalControl();
+
             flowPanelProcesses.Scroll += flowPanelProcesses_Scroll;
             flowPanelProcesses.Resize += flowPanelProcesses_Resize;
 
@@ -101,8 +105,31 @@ namespace RuneFleet
             */
         }
 
-        private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
+        private async void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
+            var firstClose = !closingLocalControl;
+            if (firstClose)
+            {
+                closingLocalControl = true;
+                launchLifetime.Cancel();
+                allowLocalControl.Enabled = false;
+                localControlShutdown = CloseLocalControlAsync();
+            }
+
+            if (e.CloseReason == CloseReason.UserClosing && localControlShutdown is { IsCompleted: false } shutdown)
+            {
+                e.Cancel = true;
+                if (firstClose)
+                {
+                    // Let this closing event return before requesting the final close.
+                    await Task.Yield();
+                    await shutdown;
+                    if (!IsDisposed)
+                        Close();
+                }
+                return;
+            }
+
             // removing the keybinds
             // Disabled because it probably violates TOS. Also made button invisible
             /*
@@ -170,20 +197,8 @@ namespace RuneFleet
         // Launches the selected account in the list view.
         private void buttonLaunchSelected_Click(object? sender, EventArgs e)
         {
-            var acc = SelectedAccount;
-            if (acc != null)
-            {
-
-                if (toolStripButtonScale.Checked)
-                {
-                    clientService.LaunchClient(acc, numericClientScale.Value);
-                }
-                else
-                {
-                    clientService.LaunchClient(acc, 0);
-                }
-            }
-            UpdateListView(groupSelection.SelectedItem?.ToString() ?? "All");
+            if (SelectedAccount is Account account)
+                ShowLaunchError(controlApi.LaunchAccount(account));
         }
 
 
@@ -484,44 +499,136 @@ namespace RuneFleet
         }
 
         // Launches all accounts in the selected group.
-        private async void toolStripButtonLaunch_Click(object sender, EventArgs e)
+        private void toolStripButtonLaunch_Click(object sender, EventArgs e)
         {
-            listViewAccounts.Enabled = false;
-            groupSelection.Enabled = false;
-            toolStripButtonLaunch.Enabled = false;
-            toolStripButtonScale.Enabled = false;
-            numericClientScale.Enabled = false;
-            toolStripButtonAdd.Enabled = false;
-            var rand = new Random();
-            // A copy: the list can change while this waits between launches.
-            foreach (var acc in accountManager.Accounts.ToList())
-            {
-                if (acc.Group != null && acc.Group.Contains(groupSelection.SelectedItem?.ToString()))
-                {
-                    if (toolStripButtonScale.Checked)
-                    {
-                        clientService.LaunchClient(acc, numericClientScale.Value);
-                    }
-                    else
-                    {
-                        clientService.LaunchClient(acc, 0);
-                    }
+            var group = CurrentGroup;
+            var members = accountManager.Accounts.Where(account => account.Group != null && account.Group.Contains(group));
+            ShowLaunchError(controlApi.LaunchGroup(members));
+        }
 
-                    // otherwise it causes some clients to fail launch
-                    await Task.Delay(2000 + rand.Next(1000));
-                }
-                else
+        private readonly CancellationTokenSource launchLifetime = new();
+        private readonly HashSet<Account> pendingLaunches = new();
+        private bool groupLaunching;
+
+        private ControlResponse RequestAccountLaunch(Account account)
+        {
+            if (groupLaunching || watchTokenSource != null)
+                return ControlResponse.Fail("RuneFleet is busy launching a group or importing accounts.");
+            return StartAccountLaunch(account, toolStripButtonScale.Checked ? numericClientScale.Value : 0);
+        }
+
+        private ControlResponse RequestGroupLaunch(Account[] members)
+        {
+            if (groupLaunching || watchTokenSource != null)
+                return ControlResponse.Fail("RuneFleet is busy launching a group or importing accounts.");
+
+            var scale = toolStripButtonScale.Checked ? numericClientScale.Value : 0;
+            _ = LaunchGroupAsync(members, scale, launchLifetime.Token);
+            return ControlResponse.Accepted;
+        }
+
+        private ControlResponse StartAccountLaunch(Account account, decimal scale)
+        {
+            if (!pendingLaunches.Add(account))
+                return ControlResponse.Fail("This account is already being launched.");
+
+            try
+            {
+                var tracking = clientService.LaunchClient(account, scale, launchLifetime.Token);
+                _ = FinishAccountLaunchAsync(account, tracking);
+                return ControlResponse.Accepted;
+            }
+            catch (FileNotFoundException)
+            {
+                pendingLaunches.Remove(account);
+                return ControlResponse.Fail("The configured client executable does not exist.");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException
+                or System.ComponentModel.Win32Exception or ArgumentException)
+            {
+                pendingLaunches.Remove(account);
+                return ControlResponse.Fail("RuneFleet could not start the client.");
+            }
+        }
+
+        private async Task FinishAccountLaunchAsync(Account account, Task tracking)
+        {
+            try
+            {
+                await tracking;
+            }
+            catch (OperationCanceledException) when (launchLifetime.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning($"RuneFleet could not track a launched client ({ex.GetType().Name}).");
+            }
+            finally
+            {
+                pendingLaunches.Remove(account);
+                if (!launchLifetime.IsCancellationRequested)
+                    UpdateListView(CurrentGroup);
+            }
+        }
+
+        private async Task LaunchGroupAsync(Account[] accounts, decimal scale, CancellationToken token)
+        {
+            SetGroupLaunching(true);
+            try
+            {
+                foreach (var account in accounts)
                 {
-                    Console.WriteLine(acc.Group?.ToString() + "; " + groupSelection.SelectedValue?.ToString());
+                    token.ThrowIfCancellationRequested();
+                    if (pendingLaunches.Contains(account) || GetRunningAccount(account) != null)
+                        continue;
+
+                    var result = StartAccountLaunch(account, scale);
+                    if (!result.Ok)
+                        System.Diagnostics.Trace.TraceWarning(result.Error);
+
+                    // Some clients fail to launch if started too close together.
+                    await Task.Delay(2000 + Random.Shared.Next(1000), token);
                 }
             }
-            listViewAccounts.Enabled = true;
-            groupSelection.Enabled = true;
-            toolStripButtonLaunch.Enabled = true;
-            toolStripButtonScale.Enabled = true;
-            numericClientScale.Enabled = true;
-            toolStripButtonAdd.Enabled = true;
-            UpdateListView(groupSelection.SelectedItem?.ToString() ?? "All");
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            finally
+            {
+                if (!token.IsCancellationRequested)
+                {
+                    SetGroupLaunching(false);
+                    UpdateListView(CurrentGroup);
+                }
+            }
+        }
+
+        private void SetGroupLaunching(bool launching)
+        {
+            groupLaunching = launching;
+            listViewAccounts.Enabled = !launching;
+            groupSelection.Enabled = !launching;
+            toolStripButtonLaunch.Enabled = !launching;
+            toolStripButtonScale.Enabled = !launching;
+            numericClientScale.Enabled = !launching;
+            toolStripButtonAdd.Enabled = !launching;
+            toolStripButtonImport.Enabled = !launching;
+        }
+
+        private void ShowLaunchError(ControlResponse response)
+        {
+            if (response.Ok)
+                return;
+
+            var information = response.Error switch
+            {
+                LocalControlApi.AlreadyRunning => "This account is already running.",
+                LocalControlApi.NothingToLaunch => "There are no accounts left to launch in this group.",
+                _ => null
+            };
+            MessageBox.Show(this, information ?? response.Error, "RuneFleet", MessageBoxButtons.OK,
+                information == null ? MessageBoxIcon.Error : MessageBoxIcon.Information);
         }
 
         // Refreshes the process display and updates the list view with the selected group.
