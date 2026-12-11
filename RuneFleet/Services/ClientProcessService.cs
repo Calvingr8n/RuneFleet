@@ -353,7 +353,7 @@ internal class ClientProcessService : IDisposable
             }
             catch (Exception ex)
             {
-                Trace.TraceError($"Failed to fetch accounts for session {sessionId}: {ex}");
+                Trace.TraceError($"Failed to fetch accounts during Import ({ex.GetType().Name}).");
             }
 
             return list;
