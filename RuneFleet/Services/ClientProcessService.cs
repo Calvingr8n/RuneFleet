@@ -43,13 +43,22 @@ internal class ClientProcessService : IDisposable
             ? @"C:\Program Files (x86)\Jagex Launcher\Games\Old School RuneScape\Client\osclient.exe"
             : Environment.ExpandEnvironmentVariables(account.Client);
 
+        internal static bool IsClientPathValid(string path)
+        {
+            // Let cmd.exe resolve bare commands using PATH and PATHEXT.
+            if (!Path.IsPathRooted(path) && path.AsSpan().IndexOfAny(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) < 0)
+                return path.Length > 0;
+
+            return File.Exists(path);
+        }
+
         /// <summary>
         /// Launch a RuneScape client for the given account.
         /// </summary>
         public Task LaunchClient(Account acc, decimal scale, CancellationToken token)
         {
             var filename = GetClientPath(acc);
-            if (!File.Exists(filename))
+            if (!IsClientPathValid(filename))
                 throw new FileNotFoundException("The configured client executable does not exist.");
 
             string args = acc.Arguments ?? string.Empty;

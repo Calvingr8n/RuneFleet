@@ -106,7 +106,7 @@ namespace RuneFleet.Services
                 return ControlResponse.Fail(AlreadyRunning);
             if (isLaunchPending(account))
                 return ControlResponse.Fail("This account is already being launched.");
-            if (!File.Exists(ClientProcessService.GetClientPath(account)))
+            if (!ClientProcessService.IsClientPathValid(ClientProcessService.GetClientPath(account)))
                 return ControlResponse.Fail("The configured client executable does not exist.");
 
             return launch(account);
@@ -120,7 +120,7 @@ namespace RuneFleet.Services
             var members = group.Where(account => !isLaunchPending(account) && getRunningAccount(account) == null).ToArray();
             if (members.Length == 0)
                 return ControlResponse.Fail(NothingToLaunch);
-            if (members.Any(account => !File.Exists(ClientProcessService.GetClientPath(account))))
+            if (members.Any(account => !ClientProcessService.IsClientPathValid(ClientProcessService.GetClientPath(account))))
                 return ControlResponse.Fail("A configured client executable in this group does not exist.");
 
             return launchGroup(members);

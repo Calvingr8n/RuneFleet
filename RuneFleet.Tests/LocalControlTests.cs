@@ -158,9 +158,29 @@ public class LocalControlTests
     }
 
     [Fact]
-    public void MissingExecutableRejectsAccountAndGroupLaunches()
+    public void BareExecutableOnPathPassesAccountAndGroupLaunchValidation()
     {
-        var account = new Account { DisplayName = "Example", Group = ["Group"], Client = Guid.NewGuid() + ".exe" };
+        var account = new Account { DisplayName = "Example", Group = ["Group"], Client = "where.exe" };
+        var api = new LocalControlApi([account], _ => null, _ => false, _ => ControlResponse.Accepted,
+            _ => ControlResponse.Accepted, CancellationToken.None);
+
+        Assert.False(File.Exists(account.Client));
+        Assert.Equal(ControlResponse.Accepted, api.Handle(new("launch", Name: "Example")));
+        Assert.Equal(ControlResponse.Accepted, api.Handle(new("launchGroup", Group: "Group")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MissingExecutablePathRejectsAccountAndGroupLaunches(bool rooted)
+    {
+        var path = Path.Combine(Guid.NewGuid().ToString("N"), "client.exe");
+        var account = new Account
+        {
+            DisplayName = "Example",
+            Group = ["Group"],
+            Client = rooted ? Path.Combine(Path.GetTempPath(), path) : path
+        };
         var api = new LocalControlApi([account], _ => null, _ => false, _ => ControlResponse.Accepted, _ => ControlResponse.Accepted,
             CancellationToken.None);
 

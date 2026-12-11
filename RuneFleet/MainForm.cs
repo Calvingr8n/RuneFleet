@@ -503,8 +503,7 @@ namespace RuneFleet
         {
             var group = CurrentGroup;
             var members = accountManager.Accounts.Where(account => account.Group != null && account.Group.Contains(group));
-            if (members.Any())
-                ShowLaunchError(controlApi.LaunchGroup(members));
+            ShowLaunchError(controlApi.LaunchGroup(members));
         }
 
         private readonly CancellationTokenSource launchLifetime = new();
